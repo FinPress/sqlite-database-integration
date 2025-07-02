@@ -5859,4 +5859,75 @@ QUERY
 		$result = $this->engine->execute_sqlite_query( "PRAGMA index_list('t')" )->fetchAll( PDO::FETCH_ASSOC );
 		$this->assertCount( 0, $result );
 	}
+
+	public function testColumnInfo(): void {
+		$this->assertQuery( 'CREATE TABLE t (id INT, name TEXT, score FLOAT, data BLOB)' );
+		$this->assertQuery( 'SELECT * FROM t' );
+
+		$this->assertEquals( 4, $this->engine->get_last_column_count() );
+
+		$column_info = $this->engine->get_last_column_meta();
+		$this->assertCount( 4, $column_info );
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'LONG',
+				'pdo_type'         => PDO::PARAM_INT,
+				'flags'            => array(),
+				'table'            => 't',
+				'name'             => 'id',
+				//'len' => 11,
+				'len'              => -1,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'INTEGER',
+			),
+			$column_info[0]
+		);
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'BLOB',
+				'pdo_type'         => PDO::PARAM_STR,
+				'flags'            => array( 'blob' ),
+				'table'            => 't',
+				'name'             => 'name',
+				//'len' => 262140,
+				'len'              => -1,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'TEXT',
+			),
+			$column_info[1]
+		);
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'DOUBLE',
+				'pdo_type'         => PDO::PARAM_STR,
+				'flags'            => array(),
+				'table'            => 't',
+				'name'             => 'score',
+				//'len' => 22,
+				'len'              => -1,
+				//'precision' => 31,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'REAL',
+			),
+			$column_info[2]
+		);
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'BLOB',
+				'pdo_type'         => PDO::PARAM_STR,
+				'flags'            => array( 'blob' ),
+				'table'            => 't',
+				'name'             => 'data',
+				//'len' => 65535,
+				'len'              => -1,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'BLOB',
+			),
+			$column_info[3]
+		);
+	}
 }

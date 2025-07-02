@@ -379,6 +379,13 @@ class WP_SQLite_Driver {
 	private $last_return_value;
 
 	/**
+	 * Statement object that carries column metadata for the last emulated query.
+	 *
+	 * @var PDOStatement|null
+	 */
+	private $last_column_meta_statement;
+
+	/**
 	 * Number of rows found by the last SQL_CALC_FOUND_ROW query.
 	 *
 	 * @var int
@@ -719,6 +726,74 @@ class WP_SQLite_Driver {
 	}
 
 	/**
+	 * Get the number of columns returned by the last emulated query.
+	 *
+	 * @return int
+	 */
+	public function get_last_column_count(): int {
+		if ( null === $this->last_column_meta_statement ) {
+			return 0;
+		}
+		return $this->last_column_meta_statement->columnCount();
+	}
+
+	/**
+	 * Get column metadata for results of the last emulated query.
+	 *
+	 * @return array
+	 */
+	public function get_last_column_meta(): array {
+		if ( null === $this->last_column_meta_statement ) {
+			return array();
+		}
+
+		// Map of SQLite column types to native PHP types.
+		$native_types = array(
+			'NULL'    => 'NULL',
+			'INTEGER' => 'LONG',
+			'TEXT'    => 'BLOB',
+			'REAL'    => 'DOUBLE',
+			'BLOB'    => 'BLOB',
+		);
+
+		// Map of SQLite column types to PDO parameter types.
+		$pdo_types = array(
+			'NULL'    => PDO::PARAM_NULL,
+			'INTEGER' => PDO::PARAM_INT,
+			'TEXT'    => PDO::PARAM_STR,
+			'REAL'    => PDO::PARAM_STR,
+			'BLOB'    => PDO::PARAM_STR,
+		);
+
+		// Build the column metadata as per "PDOStatement::getColumnMeta()".
+		$column_meta = array();
+		for ( $i = 0; $i < $this->last_column_meta_statement->columnCount(); $i++ ) {
+			$meta = $this->last_column_meta_statement->getColumnMeta( $i );
+
+			$sqlite_type = $meta['sqlite:decl_type'];
+			$native_type = $native_types[ $sqlite_type ] ?? null;
+			$pdo_type    = $pdo_types[ $sqlite_type ] ?? PDO::PARAM_NULL;
+
+			$flags = array();
+			if ( 'BLOB' === $native_type ) {
+				$flags[] = 'blob';
+			}
+
+			$column_meta[] = array(
+				'native_type'      => $native_type,
+				'pdo_type'         => $pdo_type,
+				'flags'            => $flags,
+				'table'            => $meta['table'],
+				'name'             => $meta['name'],
+				'len'              => $meta['len'],
+				'precision'        => $meta['precision'],
+				'sqlite:decl_type' => $meta['sqlite:decl_type'],
+			);
+		}
+		return $column_meta;
+	}
+
+	/**
 	 * Execute a query in SQLite.
 	 *
 	 * @param string $sql   The query to execute.
@@ -1037,6 +1112,7 @@ class WP_SQLite_Driver {
 		$this->set_results_from_fetched_data(
 			$stmt->fetchAll( $this->pdo_fetch_mode )
 		);
+		$this->last_column_meta_statement = $stmt;
 	}
 
 	/**
@@ -3887,11 +3963,12 @@ class WP_SQLite_Driver {
 	 * Clear the state of the driver.
 	 */
 	private function flush(): void {
-		$this->last_mysql_query    = '';
-		$this->last_sqlite_queries = array();
-		$this->last_result         = null;
-		$this->last_return_value   = null;
-		$this->is_readonly         = false;
+		$this->last_mysql_query            = '';
+		$this->last_sqlite_queries         = array();
+		$this->last_result                 = null;
+		$this->last_return_value           = null;
+		$this->last_column_meta_statements = array();
+		$this->is_readonly                 = false;
 	}
 
 	/**

@@ -5861,7 +5861,7 @@ QUERY
 	}
 
 	public function testColumnInfo(): void {
-		$this->assertQuery( 'CREATE TABLE t (id INT, name TEXT, score FLOAT, data BLOB)' );
+		$this->assertQuery( 'CREATE TABLE t (id INT, name TEXT, score DOUBLE, data BLOB)' );
 		$this->assertQuery( 'SELECT * FROM t' );
 
 		$this->assertEquals( 4, $this->engine->get_last_column_count() );
@@ -5876,8 +5876,7 @@ QUERY
 				'flags'            => array(),
 				'table'            => 't',
 				'name'             => 'id',
-				//'len' => 11,
-				'len'              => -1,
+				'len'              => 11,
 				'precision'        => 0,
 				'sqlite:decl_type' => 'INTEGER',
 			),
@@ -5891,8 +5890,7 @@ QUERY
 				'flags'            => array( 'blob' ),
 				'table'            => 't',
 				'name'             => 'name',
-				//'len' => 262140,
-				'len'              => -1,
+				'len'              => 262140,
 				'precision'        => 0,
 				'sqlite:decl_type' => 'TEXT',
 			),
@@ -5906,10 +5904,8 @@ QUERY
 				'flags'            => array(),
 				'table'            => 't',
 				'name'             => 'score',
-				//'len' => 22,
-				'len'              => -1,
-				//'precision' => 31,
-				'precision'        => 0,
+				'len'              => 22,
+				'precision'        => 31,
 				'sqlite:decl_type' => 'REAL',
 			),
 			$column_info[2]
@@ -5922,8 +5918,7 @@ QUERY
 				'flags'            => array( 'blob' ),
 				'table'            => 't',
 				'name'             => 'data',
-				//'len' => 65535,
-				'len'              => -1,
+				'len'              => 65535,
 				'precision'        => 0,
 				'sqlite:decl_type' => 'BLOB',
 			),

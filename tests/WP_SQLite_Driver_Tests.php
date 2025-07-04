@@ -5859,4 +5859,413 @@ QUERY
 		$result = $this->engine->execute_sqlite_query( "PRAGMA index_list('t')" )->fetchAll( PDO::FETCH_ASSOC );
 		$this->assertCount( 0, $result );
 	}
+
+	public function testColumnInfo(): void {
+		$this->assertQuery( '
+			CREATE TABLE t (
+				id INT,
+				name TEXT,
+				score DOUBLE,
+				data BLOB,
+				PRIMARY KEY (id),
+				UNIQUE KEY (name)
+			)'
+		);
+		$this->assertQuery( 'SELECT * FROM t' );
+
+		$this->assertEquals( 4, $this->engine->get_last_column_count() );
+
+		$column_info = $this->engine->get_last_column_meta();
+		$this->assertCount( 4, $column_info );
+
+		// INT
+		$this->assertSame(
+			array(
+				'native_type'      => 'LONG',
+				'pdo_type'         => PDO::PARAM_INT,
+				'flags'            => array(),
+				'table'            => 't',
+				'name'             => 'id',
+				'len'              => 11,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'INT',
+			),
+			$column_info[0]
+		);
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'BLOB',
+				'pdo_type'         => PDO::PARAM_STR,
+				'flags'            => array( 'blob' ),
+				'table'            => 't',
+				'name'             => 'name',
+				'len'              => 262140,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'TEXT',
+			),
+			$column_info[1]
+		);
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'DOUBLE',
+				'pdo_type'         => PDO::PARAM_STR,
+				'flags'            => array(),
+				'table'            => 't',
+				'name'             => 'score',
+				'len'              => 22,
+				'precision'        => 31,
+				'sqlite:decl_type' => 'REAL',
+			),
+			$column_info[2]
+		);
+
+		$this->assertSame(
+			array(
+				'native_type'      => 'BLOB',
+				'pdo_type'         => PDO::PARAM_STR,
+				'flags'            => array( 'blob' ),
+				'table'            => 't',
+				'name'             => 'data',
+				'len'              => 65535,
+				'precision'        => 0,
+				'sqlite:decl_type' => 'BLOB',
+			),
+			$column_info[3]
+		);
+	}
+
+	public function testColumnInfoForIntegerDataTypes(): void {
+		$this->assertQuery( '
+			CREATE TABLE t (
+				col_bit BIT,
+				col_bool BOOL,
+				col_tinyint TINYINT,
+				col_smallint SMALLINT,
+				col_mediumint MEDIUMINT,
+				col_int INT,
+				col_bigint BIGINT
+			)'
+		);
+
+		$this->assertQuery( 'SELECT * FROM t' );
+		$this->assertEquals( 7, $this->engine->get_last_column_count() );
+
+		$column_info = $this->engine->get_last_column_meta();
+
+		// INT
+		$this->assertSame(
+			array(
+				array(
+					'native_type'      => 'BIT',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_bit',
+					'len'              => 1,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+				array(
+					'native_type'      => 'TINY',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_bool',
+					'len'              => 1,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+				array(
+					'native_type'      => 'TINY',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_tinyint',
+					'len'              => 4,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+				array(
+					'native_type'      => 'SHORT',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_smallint',
+					'len'              => 6,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+				array(
+					'native_type'      => 'INT24',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_mediumint',
+					'len'              => 9,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+				array(
+					'native_type'      => 'LONG',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_int',
+					'len'              => 11,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+				array(
+					'native_type'      => 'LONGLONG',
+					'pdo_type'         => PDO::PARAM_INT,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_bigint',
+					'len'              => 20,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'INTEGER',
+				),
+			),
+			$column_info
+		);
+	}
+
+	public function testColumnInfoForFloatingPointDataTypes(): void {
+		$this->assertQuery( '
+			CREATE TABLE t (
+				col_float FLOAT,
+				col_double DOUBLE,
+				col_real REAL,
+				col_decimal DECIMAL(10,2),
+				col_dec DEC(10,2),
+				col_fixed FIXED(10,2),
+				col_numeric NUMERIC(10,2)
+			)'
+		);
+
+		$this->assertQuery( 'SELECT * FROM t' );
+		$this->assertEquals( 7, $this->engine->get_last_column_count() );
+
+		$column_info = $this->engine->get_last_column_meta();
+
+		// INT
+		$this->assertSame(
+			array(
+				array(
+					'native_type'      => 'REAL',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_float',
+					'len'              => 12,
+					'precision'        => 31,
+					'sqlite:decl_type' => 'REAL',
+				),
+				array(
+					'native_type'      => 'DOUBLE',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_double',
+					'len'              => 22,
+					'precision'        => 31,
+					'sqlite:decl_type' => 'REAL',
+				),
+				array(
+					'native_type'      => 'DOUBLE',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_real',
+					'len'              => 22,
+					'precision'        => 31,
+					'sqlite:decl_type' => 'REAL',
+				),
+				array(
+					'native_type'      => 'NEWDECIMAL',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_decimal',
+					'len'              => 12,
+					'precision'        => 2,
+					'sqlite:decl_type' => 'REAL',
+				),
+				array(
+					'native_type'      => 'NEWDECIMAL',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_dec',
+					'len'              => 12,
+					'precision'        => 2,
+					'sqlite:decl_type' => 'REAL',
+				),
+				array(
+					'native_type'      => 'NEWDECIMAL',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_fixed',
+					'len'              => 12,
+					'precision'        => 2,
+					'sqlite:decl_type' => 'REAL',
+				),
+				array(
+					'native_type'      => 'NEWDECIMAL',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_numeric',
+					'len'              => 12,
+					'precision'        => 2,
+					'sqlite:decl_type' => 'REAL',
+				),
+			),
+			$column_info
+		);
+	}
+
+
+	public function testColumnInfoForStringDataTypes(): void {
+		$this->assertQuery(
+			"CREATE TABLE t (
+				col_char CHAR(10),
+				col_varchar VARCHAR(10),
+				col_nchar NCHAR(10),
+				col_nvarchar NVARCHAR(10),
+				col_tinytext TINYTEXT,
+				col_text TEXT,
+				col_mediumtext MEDIUMTEXT,
+				col_longtext LONGTEXT,
+				col_enum ENUM('a', 'b', 'c'),
+				col_set SET('a', 'b', 'c'),
+				col_json JSON
+			)"
+		);
+
+		$this->assertQuery( 'SELECT * FROM t' );
+		$this->assertEquals( 11, $this->engine->get_last_column_count() );
+
+		$column_info = $this->engine->get_last_column_meta();
+
+		// INT
+		$this->assertSame(
+			array(
+				array(
+					'native_type'      => 'STRING',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_char',
+					'len'              => 40,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'VAR_STRING',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_varchar',
+					'len'              => 40,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'STRING',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_nchar',
+					'len'              => 40,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'VAR_STRING',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_nvarchar',
+					'len'              => 40,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'BLOB',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array( 'blob' ),
+					'table'            => 't',
+					'name'             => 'col_tinytext',
+					'len'              => 1020,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'BLOB',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array( 'blob' ),
+					'table'            => 't',
+					'name'             => 'col_text',
+					'len'              => 262140,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'BLOB',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array( 'blob' ),
+					'table'            => 't',
+					'name'             => 'col_mediumtext',
+					'len'              => 67108860,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'BLOB',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array( 'blob' ),
+					'table'            => 't',
+					'name'             => 'col_longtext',
+					'len'              => 4294967295,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'STRING',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_enum',
+					'len'              => 4,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'STRING',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array(),
+					'table'            => 't',
+					'name'             => 'col_set',
+					'len'              => 20,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+				array(
+					'native_type'      => 'BLOB',
+					'pdo_type'         => PDO::PARAM_STR,
+					'flags'            => array( 'blob' ),
+					'table'            => 't',
+					'name'             => 'col_json',
+					'len'              => 4294967295,
+					'precision'        => 0,
+					'sqlite:decl_type' => 'TEXT',
+				),
+			),
+			$column_info
+		);
+	}
 }

@@ -379,6 +379,13 @@ class WP_SQLite_Driver {
 	private $last_return_value;
 
 	/**
+	 * Statement object that carries column metadata for the last emulated query.
+	 *
+	 * @var PDOStatement|null
+	 */
+	private $last_column_meta_statement;
+
+	/**
 	 * Number of rows found by the last SQL_CALC_FOUND_ROW query.
 	 *
 	 * @var int
@@ -719,6 +726,165 @@ class WP_SQLite_Driver {
 	}
 
 	/**
+	 * Get the number of columns returned by the last emulated query.
+	 *
+	 * @return int
+	 */
+	public function get_last_column_count(): int {
+		if ( null === $this->last_column_meta_statement ) {
+			return 0;
+		}
+		return $this->last_column_meta_statement->columnCount();
+	}
+
+	/**
+	 * Get column metadata for results of the last emulated query.
+	 *
+	 * @return array
+	 */
+	public function get_last_column_meta(): array {
+		if ( null === $this->last_column_meta_statement ) {
+			return array();
+		}
+
+		// Map of SQLite column types to native PHP types.
+		$sqlite_to_native_types = array(
+			'NULL'    => 'NULL',
+			'INT'     => 'LONG',
+			'INTEGER' => 'LONG',
+			'TEXT'    => 'BLOB',
+			'REAL'    => 'DOUBLE',
+			'BLOB'    => 'BLOB',
+		);
+
+		$mysql_to_native_types = array(
+			'bit'       => array( 'BIT', 1, 0 ),
+			'tinyint'   => array( 'TINY', 4, 0 ),
+			'smallint'  => array( 'SHORT', 6, 0 ),
+			'mediumint' => array( 'INT24', 9, 0 ),
+			'int'       => array( 'LONG', 11, 0 ),
+			'bigint'    => array( 'LONGLONG', 20, 0 ),
+
+			'float'     => array( 'REAL', 12, 31 ),
+			'double'    => array( 'DOUBLE', 22, 31 ),
+			'decimal'   => array( 'NEWDECIMAL', null, null ),
+
+			'char'      => array( 'STRING', null, 0 ),
+			'varchar'   => array( 'VAR_STRING', null, 0 ),
+			'tinytext'  => array( 'BLOB', null, 0 ),
+			'text'      => array( 'BLOB', null, 0 ),
+			'mediumtext' => array( 'BLOB', null, 0 ),
+			'longtext'  => array( 'BLOB', null, 0 ),
+			'enum'      => array( 'STRING', null, 0 ),
+			'set'       => array( 'STRING', null, 0 ),
+			'json'      => array( 'BLOB', 4294967295, 0 ),
+		);
+
+		// Map of SQLite column types to PDO parameter types.
+		$pdo_types = array(
+			'NULL'    => PDO::PARAM_NULL,
+			'INT'     => PDO::PARAM_INT,
+			'INTEGER' => PDO::PARAM_INT,
+			'TEXT'    => PDO::PARAM_STR,
+			'REAL'    => PDO::PARAM_STR,
+			'BLOB'    => PDO::PARAM_STR,
+		);
+
+		// Build the column metadata as per "PDOStatement::getColumnMeta()".
+		$column_meta = array();
+		for ( $i = 0; $i < $this->last_column_meta_statement->columnCount(); $i++ ) {
+			$meta  = $this->last_column_meta_statement->getColumnMeta( $i );
+			$table = $meta['table'];
+			$name  = $meta['name'];
+
+			// Types.
+			$sqlite_type = $meta['sqlite:decl_type'];
+			$native_type = $sqlite_to_native_types[ $sqlite_type ] ?? null;
+			$pdo_type    = $pdo_types[ $sqlite_type ] ?? PDO::PARAM_NULL;
+
+			// Length and precision.
+			$len       = $meta['len'];
+			$precision = $meta['precision'];
+
+			// When table is known, we can get data from the information schema.
+			if ( strlen( $table ) > 0 ) {
+				$table_is_temporary = $this->information_schema_builder->temporary_table_exists( $table );
+				$columns_table      = $this->information_schema_builder->get_table_name( $table_is_temporary, 'columns' );
+				$column_info        = $this->execute_sqlite_query(
+					sprintf(
+						'
+							SELECT
+								DATA_TYPE,
+								COLUMN_TYPE,
+								CHARACTER_MAXIMUM_LENGTH,
+								NUMERIC_PRECISION,
+								NUMERIC_SCALE
+							FROM %s
+							WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?
+						',
+						$this->quote_sqlite_identifier( $columns_table )
+					),
+					array( $this->db_name, $table, $name )
+				)->fetch( PDO::FETCH_ASSOC );
+
+				$type_info = $mysql_to_native_types[ $column_info['DATA_TYPE'] ] ?? null;
+				if ( null !== $type_info ) {
+					$native_type = $type_info[0];
+					$len         = $type_info[1];
+					$precision   = $type_info[2];
+				}
+
+				if ( 'tinyint(1)' === $column_info['COLUMN_TYPE'] ) {
+					$len = 1;
+				}
+
+				if ( 'decimal' === $column_info['DATA_TYPE'] ) {
+					$len       = (int) $column_info['NUMERIC_PRECISION'] + (int) $column_info['NUMERIC_SCALE'];
+					$precision = (int) $column_info['NUMERIC_SCALE'];
+				}
+
+				// If set, lenght can be taken from the information schema.
+				if ( isset( $column_info['CHARACTER_MAXIMUM_LENGTH'] ) ) {
+					$len = (int) $column_info['CHARACTER_MAXIMUM_LENGTH'];
+				}
+
+				// For string types, the length is multiplied by the maximum number
+				// of bytes per character for the used connection encoding. In our
+				// case, it's always "utf8mb4" and therefore 4 bytes per character.
+				if (
+					str_contains( $column_info['DATA_TYPE'], 'text' )
+					|| str_contains( $column_info['DATA_TYPE'], 'char' )
+					|| 'enum' === $column_info['DATA_TYPE']
+					|| 'set' === $column_info['DATA_TYPE']
+				) {
+					// Except for "longtext" - this might be a MySQL bug.
+					if ( 'longtext' !== $column_info['DATA_TYPE'] ) {
+						$len = 4 * $len;
+					}
+				}
+			}
+
+			// Flags.
+			$flags = array();
+			if ( 'BLOB' === $native_type ) {
+				$flags[] = 'blob';
+			}
+
+			$column_meta[] = array(
+				'native_type'      => $native_type,
+				'pdo_type'         => $pdo_type,
+				'flags'            => $flags,
+				'table'            => $meta['table'],
+				'name'             => $meta['name'],
+				'len'              => $len,
+				'precision'        => $precision,
+				'sqlite:decl_type' => $meta['sqlite:decl_type'],
+			);
+		}
+		return $column_meta;
+	}
+
+	/**
 	 * Execute a query in SQLite.
 	 *
 	 * @param string $sql   The query to execute.
@@ -1037,6 +1203,7 @@ class WP_SQLite_Driver {
 		$this->set_results_from_fetched_data(
 			$stmt->fetchAll( $this->pdo_fetch_mode )
 		);
+		$this->last_column_meta_statement = $stmt;
 	}
 
 	/**
@@ -3887,11 +4054,12 @@ class WP_SQLite_Driver {
 	 * Clear the state of the driver.
 	 */
 	private function flush(): void {
-		$this->last_mysql_query    = '';
-		$this->last_sqlite_queries = array();
-		$this->last_result         = null;
-		$this->last_return_value   = null;
-		$this->is_readonly         = false;
+		$this->last_mysql_query            = '';
+		$this->last_sqlite_queries         = array();
+		$this->last_result                 = null;
+		$this->last_return_value           = null;
+		$this->last_column_meta_statements = array();
+		$this->is_readonly                 = false;
 	}
 
 	/**

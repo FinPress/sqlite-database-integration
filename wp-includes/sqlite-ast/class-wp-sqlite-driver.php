@@ -748,17 +748,42 @@ class WP_SQLite_Driver {
 		}
 
 		// Map of SQLite column types to native PHP types.
-		$native_types = array(
+		$sqlite_to_native_types = array(
 			'NULL'    => 'NULL',
+			'INT'     => 'LONG',
 			'INTEGER' => 'LONG',
 			'TEXT'    => 'BLOB',
 			'REAL'    => 'DOUBLE',
 			'BLOB'    => 'BLOB',
 		);
 
+		$mysql_to_native_types = array(
+			'bit'       => array( 'BIT', 1, 0 ),
+			'tinyint'   => array( 'TINY', 4, 0 ),
+			'smallint'  => array( 'SHORT', 6, 0 ),
+			'mediumint' => array( 'INT24', 9, 0 ),
+			'int'       => array( 'LONG', 11, 0 ),
+			'bigint'    => array( 'LONGLONG', 20, 0 ),
+
+			'float'     => array( 'REAL', 12, 31 ),
+			'double'    => array( 'DOUBLE', 22, 31 ),
+			'decimal'   => array( 'NEWDECIMAL', null, null ),
+
+			'char'      => array( 'STRING', null, 0 ),
+			'varchar'   => array( 'VAR_STRING', null, 0 ),
+			'tinytext'  => array( 'BLOB', null, 0 ),
+			'text'      => array( 'BLOB', null, 0 ),
+			'mediumtext' => array( 'BLOB', null, 0 ),
+			'longtext'  => array( 'BLOB', null, 0 ),
+			'enum'      => array( 'STRING', null, 0 ),
+			'set'       => array( 'STRING', null, 0 ),
+			'json'      => array( 'BLOB', 4294967295, 0 ),
+		);
+
 		// Map of SQLite column types to PDO parameter types.
 		$pdo_types = array(
 			'NULL'    => PDO::PARAM_NULL,
+			'INT'     => PDO::PARAM_INT,
 			'INTEGER' => PDO::PARAM_INT,
 			'TEXT'    => PDO::PARAM_STR,
 			'REAL'    => PDO::PARAM_STR,
@@ -774,7 +799,7 @@ class WP_SQLite_Driver {
 
 			// Types.
 			$sqlite_type = $meta['sqlite:decl_type'];
-			$native_type = $native_types[ $sqlite_type ] ?? null;
+			$native_type = $sqlite_to_native_types[ $sqlite_type ] ?? null;
 			$pdo_type    = $pdo_types[ $sqlite_type ] ?? PDO::PARAM_NULL;
 
 			// Length and precision.
@@ -792,7 +817,8 @@ class WP_SQLite_Driver {
 								DATA_TYPE,
 								COLUMN_TYPE,
 								CHARACTER_MAXIMUM_LENGTH,
-								NUMERIC_PRECISION
+								NUMERIC_PRECISION,
+								NUMERIC_SCALE
 							FROM %s
 							WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?
 						',
@@ -800,6 +826,22 @@ class WP_SQLite_Driver {
 					),
 					array( $this->db_name, $table, $name )
 				)->fetch( PDO::FETCH_ASSOC );
+
+				$type_info = $mysql_to_native_types[ $column_info['DATA_TYPE'] ] ?? null;
+				if ( null !== $type_info ) {
+					$native_type = $type_info[0];
+					$len         = $type_info[1];
+					$precision   = $type_info[2];
+				}
+
+				if ( 'tinyint(1)' === $column_info['COLUMN_TYPE'] ) {
+					$len = 1;
+				}
+
+				if ( 'decimal' === $column_info['DATA_TYPE'] ) {
+					$len       = (int) $column_info['NUMERIC_PRECISION'] + (int) $column_info['NUMERIC_SCALE'];
+					$precision = (int) $column_info['NUMERIC_SCALE'];
+				}
 
 				// If set, lenght can be taken from the information schema.
 				if ( isset( $column_info['CHARACTER_MAXIMUM_LENGTH'] ) ) {
@@ -812,30 +854,14 @@ class WP_SQLite_Driver {
 				if (
 					str_contains( $column_info['DATA_TYPE'], 'text' )
 					|| str_contains( $column_info['DATA_TYPE'], 'char' )
+					|| 'enum' === $column_info['DATA_TYPE']
+					|| 'set' === $column_info['DATA_TYPE']
 				) {
-					$len = 4 * $len;
+					// Except for "longtext" - this might be a MySQL bug.
+					if ( 'longtext' !== $column_info['DATA_TYPE'] ) {
+						$len = 4 * $len;
+					}
 				}
-
-				// For integer and real types, the length is the number of digits.
-				if ( 'INTEGER' === $sqlite_type || 'REAL' === $sqlite_type ) {
-					$len = (int) $column_info['NUMERIC_PRECISION'];
-				}
-
-				// Signed "int" and "bigint" numbers are 1 byte longer than unsigned.
-				if (
-					( 'int' === $column_info['DATA_TYPE'] || 'bigint' === $column_info['DATA_TYPE'] )
-					&& ! str_contains( $column_info['COLUMN_TYPE'], 'unsigned' )
-				) {
-					$len += 1;
-				}
-			}
-
-			// Precision.
-			if ( 'REAL' === $sqlite_type ) {
-				//$precision = (int) ( $column_info['precision'] ?? $meta['precision'] );
-				//$precision = 31;
-			} else {
-				//$precision = 0;
 			}
 
 			// Flags.
